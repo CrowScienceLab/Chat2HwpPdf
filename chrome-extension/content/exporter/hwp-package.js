@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const AICE = globalThis.AIChatExporter ||= {};
-  if (AICE.hwpPackage?.version === 9) return;
+  if (AICE.hwpPackage?.version === 10) return;
 
   function escapeHtml(value) {
     return String(value || "").replace(/[&<>"']/g, (character) => ({
@@ -9,16 +9,22 @@
     })[character]);
   }
 
-  function imageFromUrl(url) {
+  function imageFromUrl(url, signal) {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(signal.reason); return; }
       const image = new Image();
-      const timer = setTimeout(() => {
+      const finish = error => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
         image.onload = image.onerror = null;
-        image.src = '';
-        reject(new Error("이미지 읽기 시간이 초과되었습니다."));
-      }, 4500);
-      image.onload = () => { clearTimeout(timer); resolve(image); };
-      image.onerror = () => { clearTimeout(timer); reject(new Error("이미지를 읽지 못했습니다.")); };
+        if (error) { image.src = ''; reject(error); }
+        else resolve(image);
+      };
+      const abort = () => finish(signal.reason);
+      const timer = setTimeout(() => finish(new Error("이미지 읽기 시간이 초과되었습니다.")), 4500);
+      image.onload = () => finish();
+      image.onerror = () => finish(new Error("이미지를 읽지 못했습니다."));
+      signal?.addEventListener("abort", abort, { once: true });
       image.src = url;
     });
   }
@@ -52,12 +58,13 @@
     return { equations, omittedEquations };
   }
 
-  async function inlineImages(root) {
+  async function inlineImages(root, signal) {
     const images = [...root.querySelectorAll("img")].filter((image) => !/^data:image\/(?:png|jpe?g);base64,/i.test(image.src));
     let omitted = 0;
     for (const image of images) {
+      signal?.throwIfAborted();
       try {
-        const loaded = image.complete && image.naturalWidth ? image : await imageFromUrl(image.currentSrc || image.src);
+        const loaded = image.complete && image.naturalWidth ? image : await imageFromUrl(image.currentSrc || image.src, signal);
         const canvas = document.createElement("canvas");
         canvas.width = loaded.naturalWidth || loaded.width || 1;
         canvas.height = loaded.naturalHeight || loaded.height || 1;
@@ -65,6 +72,7 @@
         image.src = canvas.toDataURL("image/png");
         image.removeAttribute("srcset");
       } catch (_) {
+        signal?.throwIfAborted();
         const placeholder = document.createElement("span");
         placeholder.className = "aice-image-omitted";
         placeholder.textContent = `[이미지 생략: ${image.alt || "교차 출처 이미지"}]`;
@@ -95,7 +103,7 @@
     }
   }
 
-  async function create({ content, title, siteLabel, settings, mathCount }) {
+  async function create({ content, title, siteLabel, settings, mathCount, signal }) {
     const root = document.createElement("div");
     root.className = "aice-hwp-document";
     let documentTitle;
@@ -118,7 +126,7 @@
       AICE.imageHandler?.preserveContainers?.(root);
       const { equations, omittedEquations } = replaceMathWithEquations(root, settings.mathSource);
       if (settings.includeImages === false) root.querySelectorAll("img,svg,canvas,iframe").forEach(n => n.remove());
-      const omittedImages = await inlineImages(root);
+      const omittedImages = await inlineImages(root, signal);
       normalizeHtml(root);
       root.removeAttribute('style');
       const headingBatch = crypto.randomUUID().replaceAll('-', '');
@@ -143,5 +151,5 @@
     }
   }
 
-  AICE.hwpPackage = { create, version: 9 };
+  AICE.hwpPackage = { create, version: 10 };
 })();

@@ -21,6 +21,6 @@ $extensionFile = Join-Path $nativeRoot 'bin\ExtensionId.txt'
 [IO.File]::WriteAllText($extensionFile, $ExtensionId, (New-Object Text.UTF8Encoding($false)))
 $setup = Join-Path $nativeRoot 'bin\Chat2HwpPdf-Setup.exe'
 $hostExe = Join-Path $nativeRoot 'bin\AIChatExporter.HwpHost.exe'
-& $compiler /nologo /target:winexe /platform:x86 /optimize+ /out:$setup /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/resource:$hostExe,Host.exe" "/resource:$dll,Security.dll" "/resource:$extensionFile,ExtensionId.txt" (Join-Path $nativeRoot 'src\Setup.cs') (Join-Path $nativeRoot 'src\ReleaseInfo.cs') "/win32icon:$(Join-Path (Split-Path -Parent $nativeRoot) 'branding\app.ico')" "/resource:$(Join-Path (Split-Path -Parent $nativeRoot) 'branding\app.ico'),App.ico"
+& $compiler /nologo /target:winexe /platform:x86 /optimize+ /out:$setup /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/resource:$hostExe,Host.exe" "/resource:$dll,Security.dll" "/resource:$extensionFile,ExtensionId.txt" (Join-Path $nativeRoot 'src\Setup.cs') (Join-Path $nativeRoot 'src\ReleaseInfo.cs') (Join-Path $nativeRoot 'src\OutputSettings.cs') "/win32icon:$(Join-Path (Split-Path -Parent $nativeRoot) 'branding\app.ico')" "/resource:$(Join-Path (Split-Path -Parent $nativeRoot) 'branding\app.ico'),App.ico"
 if ($LASTEXITCODE -ne 0) { throw '설치 패키지 빌드 실패' }
 Write-Output $setup

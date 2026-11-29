@@ -1,3 +1,4 @@
+// Copyright © 2026 Crow Science Lab. · 이제물리 (Now That Physics)
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -62,7 +63,9 @@ internal static class Setup
                 form.ClientSize = new Size(620, 245); form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.MaximizeBox = false; form.StartPosition = FormStartPosition.CenterScreen;
                 form.Font = new Font("맑은 고딕", 10); form.BackColor = Color.FromArgb(250, 250, 248);
-                AddLabel(form, "수식Chat to HWPX/PDF", 24, 20, 565, 32).Font = new Font("맑은 고딕", 17, FontStyle.Bold);
+                form.Controls.Add(new PictureBox { Left = 24, Top = 16, Size = new Size(40, 40), SizeMode = PictureBoxSizeMode.Zoom, Image = form.Icon.ToBitmap() });
+                AddLabel(form, "수식Chat to HWPX/PDF", 76, 20, 427, 32).Font = new Font("맑은 고딕", 17, FontStyle.Bold);
+                AddLabel(form, "v" + ReleaseInfo.Version, 518, 24, 75, 24);
                 AddLabel(form, "Windows 한글 변환 도우미 · 보안 승인 모듈 통합 설치", 24, 59, 565, 27);
                 AddLabel(form, "설치를 누르면 기본 설정으로 설치됩니다. Windows 데스크톱 한글이 필요합니다.", 24, 94, 565, 44);
                 var advanced = new Panel { Left = 0, Top = 169, Width = 620, Height = 215, Visible = false };
@@ -75,7 +78,8 @@ internal static class Setup
                 }
                 var toggle = new CheckBox { Text = "고급 설정", Left = 24, Top = 135, Width = 160, Height = 28 };
                 form.Controls.Add(toggle);
-                status = AddLabel(form, "현재 사용자에게 설치됩니다.", 24, 169, 565, 42);
+                bool hangulRegistered = Type.GetTypeFromProgID("HWPFrame.HwpObject") != null;
+                status = AddLabel(form, hangulRegistered ? "Windows용 한글 확인됨 · 현재 Windows 사용자에게 설치됩니다." : "Windows용 한글 미감지 · HWPX 변환 전에 한글을 설치해 주세요.", 24, 169, 565, 38);
                 var install = new Button { Text = "설치", Left = 438, Top = 207, Width = 154, Height = 35 };
                 toggle.CheckedChanged += (sender, e) => {
                     advanced.Visible = toggle.Checked;
@@ -156,12 +160,7 @@ internal static class Setup
         using (var reader = new StreamReader(stream)) return reader.ReadToEnd().Trim();
     }
     static string SavedOutput() {
-        string settings = Path.Combine(Root, "settings.json");
-        if (File.Exists(settings)) {
-            var value = Json.Deserialize<Dictionary<string, string>>(File.ReadAllText(settings));
-            if (value.ContainsKey("outputDirectory")) return value["outputDirectory"];
-        }
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Chat2Hwp&Pdf");
+        return OutputSettings.ReadDirectory(Path.Combine(Root, "settings.json"));
     }
     static void Extract(string resource, string target) {
         using (var input = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
@@ -323,6 +322,14 @@ internal static class Setup
                 if (key.GetValue("DisplayIcon") == null) throw new Exception("Installed icon missing");
             }
             byte[] previousSettings = File.ReadAllBytes(Path.Combine(Root, "settings.json"));
+            string settingsPath = Path.Combine(Root, "settings.json");
+            string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Chat2Hwp&Pdf");
+            foreach (string invalid in new[] { "", "null", "{", "{\"outputDirectory\":null}", "{\"outputDirectory\":\"relative\"}" }) {
+                File.WriteAllText(settingsPath, invalid);
+                if (SavedOutput() != fallback) throw new Exception("Invalid settings did not fall back");
+            }
+            File.WriteAllBytes(settingsPath, previousSettings);
+            if (SavedOutput() != docs) throw new Exception("Valid settings were not retained");
             FailInstallForTest = true;
             try { Install(new string('b', 32), Path.Combine(testRoot, "OtherOutput"), security); throw new Exception("Failure was not raised"); }
             catch (IOException expected) { if (expected.Message != "Simulated install failure") throw; }

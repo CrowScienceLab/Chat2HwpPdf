@@ -1,3 +1,4 @@
+// Copyright © 2026 Crow Science Lab. · 이제물리 (Now That Physics)
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,6 +21,7 @@ namespace AIChatExporter.NativeHost
         public int totalChunks { get; set; }
         public int index { get; set; }
         public string data { get; set; }
+        public string outputPath { get; set; }
     }
 
     internal sealed class ExportPayload
@@ -92,13 +94,18 @@ namespace AIChatExporter.NativeHost
                         if (message.type == "ping")
                         {
                             // Connection-only probe: no document data, filesystem writes or COM activation.
-                            WriteMessage(output, new { ok = true, type = "pong", requestId = message.requestId, hostVersion = HostVersion });
+                            WriteMessage(output, new { ok = true, type = "pong", requestId = message.requestId, hostVersion = HostVersion, hostProtocol = ReleaseInfo.HostProtocol });
                         }
-                        else if (message.type == "settings" || message.type == "choose-folder")
+                        else if (message.type == "settings" || message.type == "choose-folder" || message.type == "open-folder" || message.type == "open-file")
                         {
                             try {
                                 if (message.type == "choose-folder") HostSettings.ChooseFolder();
-                                WriteMessage(output, new { ok = true, requestId = message.requestId, outputDirectory = HostSettings.OutputDirectory, hostVersion = HostVersion });
+                                if (message.type == "open-folder") HostSettings.OpenOutput(null);
+                                if (message.type == "open-file") {
+                                    if (String.IsNullOrEmpty(message.outputPath)) throw new InvalidDataException("열 문서 경로가 없습니다.");
+                                    HostSettings.OpenOutput(message.outputPath);
+                                }
+                                WriteMessage(output, new { ok = true, requestId = message.requestId, outputDirectory = HostSettings.OutputDirectory, hostVersion = HostVersion, hostProtocol = ReleaseInfo.HostProtocol });
                             } catch (Exception error) { WriteMessage(output, new { ok = false, requestId = message.requestId, error = FriendlyError(error) }); }
                         }
                         else if (message.type == "start")
@@ -132,14 +139,14 @@ namespace AIChatExporter.NativeHost
                                 string openWarning = null;
                                 try
                                 {
-                                    // Open the saved file normally after the conversion COM instance is closed.
-                                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                                    // Export has already saved the final file and closed its COM instance.
+                                    HostSettings.OpenOutput(path);
                                 }
                                 catch (Exception error)
                                 {
-                                    openWarning = "저장은 완료했지만 편집 창을 열지 못했습니다. 저장된 파일을 직접 열어 주세요. " + FriendlyError(error);
+                                    openWarning = FriendlyError(error);
                                 }
-                                WriteMessage(output, new { ok = true, requestId = message.requestId, outputPath = path, openWarning = openWarning, hostVersion = HostVersion });
+                                WriteMessage(output, new { ok = true, requestId = message.requestId, outputPath = path, opened = openWarning == null, openWarning, hostVersion = HostVersion, hostProtocol = ReleaseInfo.HostProtocol });
                             }
                             catch (Exception error)
                             {
@@ -228,16 +235,7 @@ namespace AIChatExporter.NativeHost
     {
         internal const string ModuleName = "FilePathCheckerModuleExample";
         private static string SettingsPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrowScienceLab", "Chat2HwpPdf", "settings.json"); } }
-        internal static string OutputDirectory {
-            get {
-                if (File.Exists(SettingsPath)) {
-                    var settings = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(File.ReadAllText(SettingsPath));
-                    string directory;
-                    if (settings.TryGetValue("outputDirectory", out directory) && Path.IsPathRooted(directory)) return Path.GetFullPath(directory);
-                }
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Chat2Hwp&Pdf");
-            }
-        }
+        internal static string OutputDirectory { get { return OutputSettings.ReadDirectory(SettingsPath); } }
         internal static void ChooseFolder() {
             Application.EnableVisualStyles();
             using (var dialog = new FolderBrowserDialog()) {
@@ -247,6 +245,20 @@ namespace AIChatExporter.NativeHost
                 Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath));
                 File.WriteAllText(SettingsPath, new JavaScriptSerializer().Serialize(new { outputDirectory = dialog.SelectedPath }), new UTF8Encoding(false));
             }
+        }
+        internal static void OpenOutput(string outputPath) {
+            string directory = Path.GetFullPath(OutputDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string path = OutputDirectory;
+            if (outputPath != null) {
+                path = Path.GetFullPath(outputPath);
+                string parent = Path.GetDirectoryName(path);
+                if (parent == null || !String.Equals(parent.TrimEnd(Path.DirectorySeparatorChar), directory, StringComparison.OrdinalIgnoreCase) ||
+                    !String.Equals(Path.GetExtension(path), ".hwpx", StringComparison.OrdinalIgnoreCase) ||
+                    Path.GetFileName(path).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                    !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("현재 저장 폴더의 HWPX 문서만 열 수 있습니다.");
+            } else Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         internal static void RegisterSecurityModule(dynamic app) {
             // Use the official Automation module name and registry structure.
@@ -307,15 +319,12 @@ namespace AIChatExporter.NativeHost
 
             string format = "HWPX";
             string extension = format == "HWP" ? ".hwp" : ".hwpx";
-            string outputPath = explicitOutputPath;
-            if (String.IsNullOrWhiteSpace(outputPath))
-            {
-                string exportDirectory = HostSettings.OutputDirectory;
-                Directory.CreateDirectory(exportDirectory);
-                outputPath = UniquePath(exportDirectory, SafeFileName(payload.title) + extension);
-            }
-            outputPath = Path.GetFullPath(outputPath);
+            bool chooseUniquePath = String.IsNullOrWhiteSpace(explicitOutputPath);
+            string outputPath = Path.GetFullPath(chooseUniquePath
+                ? Path.Combine(HostSettings.OutputDirectory, SafeFileName(payload.title) + extension)
+                : explicitOutputPath);
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
+            string stagingPath = Path.Combine(Path.GetDirectoryName(outputPath), ".crow-" + Guid.NewGuid().ToString("N") + extension);
 
             string tempDirectory = Path.Combine(Path.GetTempPath(), "AIChatExporter", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDirectory);
@@ -369,13 +378,16 @@ namespace AIChatExporter.NativeHost
                     tableControl = tableControl.Next;
                 }
                 trace("HWPX save");
-                bool saved = app.SaveAs(outputPath, format, "");
+                bool saved = app.SaveAs(stagingPath, format, "");
                 if (!saved) throw new InvalidOperationException("한글이 " + format + " 문서를 저장하지 못했습니다.");
-                if (!File.Exists(outputPath) || new FileInfo(outputPath).Length == 0)
+                if (!File.Exists(stagingPath) || new FileInfo(stagingPath).Length == 0)
                     throw new IOException("저장된 파일을 확인하지 못했습니다: " + outputPath);
                 trace("saved");
                 app.Clear(1);
-                NormalizeSavedTextStyles(outputPath);
+                NormalizeSavedTextStyles(stagingPath);
+                if (chooseUniquePath) return MoveToUniquePath(stagingPath, outputPath);
+                if (File.Exists(outputPath)) File.Replace(stagingPath, outputPath, null);
+                else File.Move(stagingPath, outputPath);
                 return outputPath;
             }
             finally
@@ -386,6 +398,7 @@ namespace AIChatExporter.NativeHost
                     try { Marshal.FinalReleaseComObject(hwp); } catch { }
                 }
                 try { Directory.Delete(tempDirectory, true); } catch { }
+                try { File.Delete(stagingPath); } catch { }
             }
         }
 
@@ -518,19 +531,22 @@ namespace AIChatExporter.NativeHost
             string value = String.IsNullOrWhiteSpace(title) ? "AI Chat Export" : title.Trim();
             foreach (char invalid in Path.GetInvalidFileNameChars()) value = value.Replace(invalid, '_');
             if (value.Length > 80) value = value.Substring(0, 80).Trim();
+            value = value.TrimEnd('.', ' ');
+            if (value.Length == 0) return "AI Chat Export";
+            if (Regex.IsMatch(value, @"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(\.|$)", RegexOptions.IgnoreCase)) return "_" + value;
             return value;
         }
 
-        private static string UniquePath(string directory, string fileName)
+        private static string MoveToUniquePath(string source, string desired)
         {
-            string path = Path.Combine(directory, fileName);
-            if (!File.Exists(path)) return path;
-            string stem = Path.GetFileNameWithoutExtension(fileName);
-            string extension = Path.GetExtension(fileName);
-            for (int index = 2; index < 10000; index++)
+            string directory = Path.GetDirectoryName(desired);
+            string stem = Path.GetFileNameWithoutExtension(desired);
+            string extension = Path.GetExtension(desired);
+            for (int index = 1; index < 10000; index++)
             {
-                path = Path.Combine(directory, stem + " (" + index + ")" + extension);
-                if (!File.Exists(path)) return path;
+                string path = index == 1 ? desired : Path.Combine(directory, stem + " (" + index + ")" + extension);
+                try { File.Move(source, path); return path; }
+                catch (IOException) { if (!File.Exists(path) && !Directory.Exists(path)) throw; }
             }
             throw new IOException("고유한 출력 파일 이름을 만들지 못했습니다.");
         }

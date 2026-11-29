@@ -1,0 +1,6 @@
+Copyright © 2026 Crow Science Lab. · 이제물리 (Now That Physics)
+수식Chat to HWPX/PDF · 원저작자 및 개발자 표시
+
+이 파일은 원저작자와 개발자를 표시합니다. 별도의 이용 허락을 부여하지 않습니다.
+허락을 받아 재배포하거나 수정본을 배포하는 경우 이 표시를 보존하고 변경 사항을 명시해 주세요.
+제3자 구성 요소에는 각 구성 요소의 고지가 적용됩니다. THIRD_PARTY_NOTICES.md를 참고하세요.

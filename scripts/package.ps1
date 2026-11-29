@@ -45,7 +45,12 @@ New-Item -ItemType Directory -Force -Path $extension,$source | Out-Null
 Copy-Item -Path (Join-Path $extensionRoot '*') -Destination $extension -Recurse
 Copy-Item -LiteralPath (Join-Path $projectRoot 'THIRD_PARTY_NOTICES.md') -Destination $extension
 New-PortableZip $extension (Join-Path $dist "Chat2HwpPdf-Chrome-$version.zip")
-foreach ($relative in @('chrome-extension','branding','scripts','tests','docs','release.json','package.json','package-lock.json','README.md','HANDOFF.md','THIRD_PARTY_NOTICES.md','.gitignore')) { Copy-Item -LiteralPath (Join-Path $projectRoot $relative) -Destination $source -Recurse }
+foreach ($relative in @('chrome-extension','branding','scripts','tests','release.json','package.json','package-lock.json','README.md','THIRD_PARTY_NOTICES.md','.gitignore')) { Copy-Item -LiteralPath (Join-Path $projectRoot $relative) -Destination $source -Recurse }
+$sourceDocs = Join-Path $source 'docs'
+New-Item -ItemType Directory -Force -Path $sourceDocs | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $projectRoot 'docs') -Force | Where-Object {
+  $_.Name -notmatch '^(handoff-|codex-next-spec-|verification-|webstore-description-0\.7\.0-ko\.txt$)'
+} | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $sourceDocs -Recurse }
 New-Item -ItemType Directory -Force -Path (Join-Path $source 'windows-helper\security') | Out-Null
 Copy-Item -LiteralPath (Join-Path $projectRoot 'windows-helper\src') -Destination (Join-Path $source 'windows-helper') -Recurse
 Get-ChildItem -LiteralPath (Join-Path $projectRoot 'windows-helper') -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Name -eq 'README.md' } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $source 'windows-helper') }

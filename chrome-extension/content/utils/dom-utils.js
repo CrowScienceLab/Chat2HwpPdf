@@ -1,7 +1,20 @@
 (() => {
   "use strict";
   const AICE = globalThis.AIChatExporter ||= {};
-  if (AICE.domUtils) return;
+  if (AICE.domUtilsVersion === 2) return;
+  AICE.domUtilsVersion = 2;
+
+  async function withAbort(promise, signal) {
+    if (!signal) return promise;
+    let abort;
+    try {
+      return await Promise.race([promise, new Promise((_, reject) => {
+        abort = () => reject(signal.reason);
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+      })]);
+    } finally { signal.removeEventListener("abort", abort); }
+  }
 
   function queryAll(root, selectors) {
     const results = [];
@@ -51,5 +64,5 @@
     return (node?.textContent || "").replace(/\s+/g, " ").trim();
   }
 
-  AICE.domUtils = { queryAll, first, isVisible, uniqueTopLevel, nearestScrollableTextContainer, safeText };
+  AICE.domUtils = { withAbort, queryAll, first, isVisible, uniqueTopLevel, nearestScrollableTextContainer, safeText };
 })();

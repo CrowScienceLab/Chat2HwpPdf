@@ -39,7 +39,7 @@ const required = [
 ];
 for (const relative of required) if (!fs.existsSync(path.join(root, relative))) failures.push(`missing: ${relative}`);
 
-for (const relative of ["chrome-extension/popup/popup.js", "chrome-extension/content/utils/site-detector.js", "chrome-extension/content/adapters/notebooklm.js"]) {
+for (const relative of ["chrome-extension/content/utils/site-detector.js", "chrome-extension/content/adapters/notebooklm.js"]) {
   const source = fs.readFileSync(path.join(root, relative), "utf8");
   if (!source.includes("notebook.google.com") || !source.includes("notebooklm.google.com")) {
     failures.push(`${relative}: both NotebookLM domains must be supported`);

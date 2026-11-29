@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
-import os from "node:os";
+import { statSync } from "node:fs";
+import assert from "node:assert/strict";
 import path from "node:path";
 
 const host = process.argv[2] || path.resolve(import.meta.dirname, '../windows-helper/bin/AIChatExporter.HwpHost.exe');
 const requestId = `smoke-${Date.now()}`;
 const payload = JSON.stringify({
   schemaVersion: 2,
-  title: "AI Chat Exporter Native Protocol Probe",
+  title: `AI Chat Exporter Native Protocol Probe ${requestId}`,
   source: "protocol-smoke-test",
   createdAt: new Date().toISOString(),
   privacy: "local-only",
@@ -36,7 +37,10 @@ child.stdin.write(frame({ type: "finish", requestId }));
 child.stdin.end();
 
 const timer = setTimeout(() => child.kill(), 90000);
-const exitCode = await new Promise((resolve) => child.on("exit", resolve));
+const exitCode = await new Promise((resolve, reject) => {
+  child.on("error", reject);
+  child.on("close", resolve);
+});
 clearTimeout(timer);
 
 const data = Buffer.concat(output);
@@ -44,4 +48,6 @@ if (data.length < 4) throw new Error(`Native host returned no framed response. e
 const length = data.readUInt32LE(0);
 const response = JSON.parse(data.subarray(4, 4 + length).toString("utf8"));
 if (!response.ok) throw new Error(response.error || "Native host smoke test failed");
-console.log(JSON.stringify(response, null, 2));
+assert.ok(statSync(response.outputPath).size > 0, "The HWPX was not saved.");
+assert.equal(response.opened, true, response.openWarning || "The HWPX was saved but was not sent to Hangul to open.");
+console.log(`PASS: ${path.basename(response.outputPath)} saved and sent to Hangul.`);

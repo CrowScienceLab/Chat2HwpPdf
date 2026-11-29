@@ -1,10 +1,10 @@
 # 개인정보처리방침 / Privacy Policy
 
-수식Chat to HWPX/PDF · Crow Science Lab. · 0.7.1
+수식Chat to HWPX/PDF · Crow Science Lab. · 0.8.4
 
-시행일 / Effective date: 2026-10-25
+시행일 / Effective date: 2026-11-29
 
-사용자가 선택한 대화를 로컬에서 내보냅니다. 자체 서버로 대화·파일·개인정보를 전송하지 않으며 분석·광고·추적 코드를 포함하지 않습니다.
+팝업을 열면 현재 탭의 답변·수식 개수를 확인하고, 사용자가 선택한 대화를 로컬에서 내보냅니다. 자체 서버로 대화·파일·개인정보를 전송하지 않으며 분석·광고·추적 코드를 포함하지 않습니다.
 
 ## 권한
 
@@ -35,7 +35,7 @@ Formula Chat to HWPX/PDF processes only the AI conversation content that the use
 
 ### Permissions
 
-- `activeTab`: reads the active tab only after the user starts an export.
+- `activeTab`: checks the active tab when the popup opens and reads the selected content when the user starts an export.
 - `scripting`: runs conversation and equation extraction in that active tab.
 - `storage`: stores output preferences and the status of the most recent task.
 - `nativeMessaging` (optional): communicates locally with the Windows helper when the user creates an HWPX file or checks the helper connection.

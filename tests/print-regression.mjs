@@ -27,7 +27,7 @@ body {font:16px Arial;background:white} .answer{width:680px}
 <article><div data-message-author-role="user">질문: 에너지와 분수를 설명해 주세요.</div></article>
 <article><div class="answer" data-message-author-role="assistant" onmouseenter="window.__unsafe=1">
 <h2>본문 선명도 검증</h2><p>한글 본문과 English text 12345: 작은 글씨도 선명해야 합니다.</p>
-<p>수식 <span class="katex"><span class="katex-mathml"><math><semantics><mfrac><mi>a</mi><mi>b</mi></mfrac><annotation encoding="application/x-tex">\\frac{a}{b}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="fraction"><span class="top">a</span><span>b</span></span></span></span> 와 <math><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mn>1</mn></math></p>
+<p>수식 <span class="katex"><span class="katex-mathml"><math><semantics><mfrac><mi>a</mi><mi>b</mi></mfrac><annotation encoding="application/x-tex">\\frac{a}{b}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="fraction"><span class="top">a</span><span>b</span></span></span></span> 와 <math><mn>10</mn><mo>%</mo></math></p>
 <table><thead><tr><th>항목</th><th>값</th></tr></thead><tbody><tr><td>속도</td><td>3 m/s</td></tr></tbody></table>
 <pre><code>const energy = mass * c ** 2;</code></pre>
 <svg width="100" height="35" viewBox="0 0 100 35"><defs><path id="shape" d="M5 5H95V30H5Z"/></defs><use href="#shape" fill="#2463a0"/></svg>
@@ -99,6 +99,7 @@ for (const channel of (process.env.AICE_BROWSER_CHANNELS || 'chrome').split(',')
           assert.equal(appearance.calls, 1);
           assert.equal(await page.locator('main').innerHTML(), original);
           assert.doesNotMatch(appearance.text, /복사/);
+          assert.match(appearance.text, /10%/);
           if (channel === 'chrome' && scale === 1 && ['faded','host-print-hidden'].includes(theme)) {
             // Page.printToPDF targets a top-level page, not a subframe. Render
             // the exact retained print document separately for PDF inspection.
@@ -121,6 +122,7 @@ for (const channel of (process.env.AICE_BROWSER_CHANNELS || 'chrome').split(',')
           assert.equal(hwp.ok, true, hwp.error);
           assert.equal(hwp.package.equations.length, 2);
           assert.equal(hwp.package.diagnostics.omittedEquations.length, 0);
+          assert.ok(hwp.package.equations.some(equation => equation.script === '10 "%"'));
           assert.match(hwp.package.html, /한글 본문/);
           records.push({ channel, browser: browser.version(), scale, theme, mode, hwpxEquations: 2, status: 'pass' });
         }

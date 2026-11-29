@@ -1,9 +1,9 @@
 (() => {
   "use strict";
   const AICE = globalThis.AIChatExporter ||= {};
-  if (AICE.adapters?.chatgpt?.version === 2) return;
+  if (AICE.adapters?.chatgpt?.version === 4) return;
   AICE.adapters ||= {};
-  const { queryAll, first, isVisible, uniqueTopLevel, nearestScrollableTextContainer } = AICE.domUtils;
+  const { queryAll, isVisible, uniqueTopLevel, nearestScrollableTextContainer } = AICE.domUtils;
 
   const SELECTORS = {
     assistant: [
@@ -24,8 +24,8 @@
   };
 
   const ROLE_HEADING_PATTERNS = {
-    assistant: /^(?:ChatGPT\s*(?:답변|said)|Assistant)\s*:?$/i,
-    user: /^(?:내가 한 말|You said|User)\s*:?$/i
+    assistant: /^(?:ChatGPT\s*(?:답변|said|a dit|sagte|ha dicho|の回答)|Assistant)\s*[:：]?$/i,
+    user: /^(?:내가 한 말|You said|Vous avez dit|Du hast gesagt|Dijiste|あなたの発言|User)\s*[:：]?$/i
   };
 
   function headingRole(heading) {
@@ -64,8 +64,8 @@
   }
 
   class ChatGPTAdapter extends AICE.SiteAdapter {
-    constructor() { super("chatgpt", "ChatGPT", SELECTORS); this.version = 2; }
-    detect() { return location.hostname === "chatgpt.com"; }
+    constructor() { super("chatgpt", "ChatGPT", SELECTORS); this.version = 4; }
+    detect() { return AICE.siteDetector.detect() === 'chatgpt'; }
 
     normalizeMessage(node, role) {
       if (node.matches?.("h4") && headingRole(node) === role) return messageContainerFromHeading(node);
@@ -75,10 +75,13 @@
 
     getRoleNodes(role) {
       const explicitNodes = queryAll(document, SELECTORS[role]).map((node) => this.normalizeMessage(node, role));
-      const semanticNodes = queryAll(document, ["main h4", "h4.sr-only", "h4"])
-        .filter((heading) => headingRole(heading) === role)
+      const semanticNodes = queryAll(document, ["h4", "h2[data-conversation-role]", "h3[data-conversation-role]"])
+        .filter((heading) => this.isMessageAvailable(heading) && headingRole(heading) === role)
         .map(messageContainerFromHeading);
-      return uniqueTopLevel([...explicitNodes, ...semanticNodes].filter(node => node && isMessageAvailable(node)));
+      const primary = [...explicitNodes, ...semanticNodes].filter(node => this.isMessageAvailable(node) && isMessageAvailable(node));
+      const fallback = queryAll(document, role === 'assistant' ? ['main .agent-turn', '[data-testid^="conversation-turn-"] .agent-turn'] : ['main .user-turn', '[data-testid^="conversation-turn-"] .user-turn'])
+        .filter(node => this.isMessageAvailable(node) && !primary.some(match => match.contains(node) || node.contains(match)));
+      return uniqueTopLevel([...primary, ...fallback]);
     }
 
     getMessages() {
@@ -98,23 +101,25 @@
       const selectedCandidate = anchorElement && candidates.find((node) => node.contains(anchorElement));
       if (selectedCandidate) return selectedCandidate;
       const selectedMessage = anchorElement?.closest?.('[data-message-author-role="assistant"]');
-      if (selectedMessage) return this.normalizeMessage(selectedMessage, "assistant");
+      if (selectedMessage && this.isMessageAvailable(selectedMessage)) return this.normalizeMessage(selectedMessage, "assistant");
       const selectedArticle = anchorElement?.closest?.("article");
-      if (selectedArticle?.querySelector?.('[data-message-author-role="assistant"]')) return selectedArticle;
+      if (this.isMessageAvailable(selectedArticle) && selectedArticle.querySelector('[data-message-author-role="assistant"]')) return selectedArticle;
       return [...candidates].reverse().find(isVisible) || candidates.at(-1) || null;
     }
 
     getTitle() {
-      const active = first(document, SELECTORS.title);
-      const text = active?.textContent?.trim();
-      return text && text !== "ChatGPT" ? text : super.getTitle();
+      return super.getTitle(SELECTORS.title);
     }
 
     cleanNode(node) {
       queryAll(node, SELECTORS.controls).forEach((control) => control.remove());
+      node.querySelectorAll('[data-testid*="thought"], #stage-slideover-sidebar').forEach(control => control.remove());
+      node.querySelectorAll('details').forEach(block => {
+        if (/^(?:Thought for|Thinking for|\d+\s*초 동안 생각)/i.test(block.querySelector('summary')?.textContent.trim() || '')) block.remove();
+      });
       // The export already provides its own question/answer label. Site role
       // headings are accessibility metadata, not 15pt document subheadings.
-      node.querySelectorAll('h4').forEach(heading => { if (headingRole(heading)) heading.remove(); });
+      node.querySelectorAll('h4,h2[data-conversation-role],h3[data-conversation-role]').forEach(heading => { if (headingRole(heading)) heading.remove(); });
     }
   }
 

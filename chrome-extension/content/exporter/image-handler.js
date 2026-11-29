@@ -1,12 +1,12 @@
 (() => {
   'use strict';
   const AICE = globalThis.AIChatExporter ||= {};
-  if (AICE.imageHandler?.version === 2) return;
+  if (AICE.imageHandler?.version === 3) return;
   const MEDIA = 'img,canvas,svg,iframe';
   const MATH = '.katex,mjx-container,math,[role="math"],.MathJax,.MathJax_Display,.math-element,.math-inline,.math-block,.aice-preserved-math,[data-latex],[data-math],[data-tex]';
-  let assets = new WeakMap(), diagnostics, exportId, savedScroll, totalBytes;
+  let assets = new WeakMap(), diagnostics, exportId, savedScroll, totalBytes, signal;
   function begin(options = {}) {
-    assets = new WeakMap(); exportId = options.exportId; savedScroll = new Map(); totalBytes = 0;
+    assets = new WeakMap(); exportId = options.exportId; signal = options.signal; savedScroll = new Map(); totalBytes = 0;
     diagnostics = { requested: 0, included: 0, omitted: 0, excluded: 0, failures: [] };
   }
   function nodes(root) { return [...(root.matches?.(MEDIA) ? [root] : []), ...root.querySelectorAll(MEDIA)]; }
@@ -31,7 +31,7 @@
     for (const [node, [left, top]] of [...savedScroll].reverse()) node.scrollTo({left, top, behavior:'instant'});
     savedScroll.clear();
   }
-  const settled = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const settled = () => AICE.domUtils.withAbort(new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))), signal);
   function canvasPng(node) {
     // A foreignObject infographic is already a raster image; use its original pixels.
     const image = node.localName === 'svg' && node.querySelector('foreignObject img') || node;
@@ -83,9 +83,9 @@
       if(attempt===0 && offset>2)throw new Error('그림의 상단이 가려져 있습니다. 그림을 화면에 펼쳐 주세요.');
       if(attempt>0 && offset>lastEnd+2)throw new Error('그림 일부가 건너뛰어졌습니다. 배율을 줄여 다시 시도해 주세요.');
       if(attempt>0 && offset<=lastOffset+1)throw new Error('그림 전체를 스크롤할 수 없습니다. 그림을 축소해 주세요.');
-      const result=await chrome.runtime.sendMessage({type:'CAPTURE_EXPORT_VIEW',exportId});
+      const result=await AICE.domUtils.withAbort(chrome.runtime.sendMessage({type:'CAPTURE_EXPORT_VIEW',exportId}), signal);
       if(!result?.ok)throw new Error(result?.error||'그림 화면을 확보하지 못했습니다.');
-      const shot=await decode(result.dataUrl); ratio=shot.naturalWidth/innerWidth;
+      const shot=await AICE.domUtils.withAbort(decode(result.dataUrl), signal); ratio=shot.naturalWidth/innerWidth;
       if(!output){
         const limit=Math.min(ratio,Math.sqrt(12000000/(r.width*r.height)));
         output=document.createElement('canvas');output.width=Math.max(1,Math.round(r.width*limit));output.height=Math.max(1,Math.round(r.height*limit));
@@ -104,6 +104,7 @@
     if(!diagnostics)begin();
     try {
       for (const node of candidates(root).filter(accept)) {
+        signal?.throwIfAborted();
         if(assets.has(node))continue;
         if(settings.includeImages===false){assets.set(node,{excluded:true});diagnostics.excluded++;continue;}
         diagnostics.requested++;
@@ -114,17 +115,17 @@
           if (loadedImage && (!loadedImage.complete || !loadedImage.naturalWidth)) {
             rememberScroll(node);
             node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});await settled();
-            await waitForImages(loadedImage.parentElement || root);
+            await waitForImages(loadedImage.parentElement || root, 4500, signal);
             if (!loadedImage.complete || !loadedImage.naturalWidth) throw new Error('그림 로딩이 끝나지 않았습니다. 잠시 후 다시 시도하세요.');
           }
           let data;
           try { data=canvasPng(node); } catch (_) { data=await capture(node); }
-          totalBytes+=data.length;
-          if(totalBytes>24000000)throw new Error('그림 용량이 큽니다. 대화를 나누어 내보내 주세요.');
+          if(totalBytes+data.length>24000000)throw new Error('그림 용량이 큽니다. 대화를 나누어 내보내 주세요.');
           const bytes = atob(data.slice(data.indexOf(',')+1, data.indexOf(',')+45));
           const word = i => ((bytes.charCodeAt(i)*16777216)+(bytes.charCodeAt(i+1)<<16)+(bytes.charCodeAt(i+2)<<8)+bytes.charCodeAt(i+3));
           assets.set(node,{data,alt,width:word(16),height:word(20)});diagnostics.included++;
-        } catch(error){assets.set(node,{error:String(error.message),alt});diagnostics.omitted++;diagnostics.failures.push({alt,reason:String(error.message)});}
+          totalBytes += data.length;
+        } catch(error){signal?.throwIfAborted();assets.set(node,{error:String(error.message),alt});diagnostics.omitted++;diagnostics.failures.push({alt,reason:String(error.message)});}
       }
     } finally { restore(); }
   }
@@ -169,15 +170,15 @@
       const box=document.createElement('div');box.append(...button.childNodes);button.replaceWith(box);
     });
   }
-  async function waitForImages(root, timeoutMs = 4500) {
+  async function waitForImages(root, timeoutMs = 4500, abortSignal) {
     const pending=[...root.querySelectorAll('img')].filter(image=>!image.complete);
     if(!pending.length)return;
     let timer; const cleanups=[];
-    try {await Promise.race([Promise.allSettled(pending.map(image=>new Promise(resolve=>{
+    try {await AICE.domUtils.withAbort(Promise.race([Promise.allSettled(pending.map(image=>new Promise(resolve=>{
       image.addEventListener('load',resolve,{once:true});image.addEventListener('error',resolve,{once:true});
       cleanups.push(()=>{image.removeEventListener('load',resolve);image.removeEventListener('error',resolve);});
-    }))),new Promise(resolve=>{timer=setTimeout(resolve,timeoutMs);})]);}
+    }))),new Promise(resolve=>{timer=setTimeout(resolve,timeoutMs);})]), abortSignal);}
     finally {clearTimeout(timer);cleanups.forEach(fn=>fn());}
   }
-  AICE.imageHandler={version:2,begin,prepare,prepareSelection,copyMedia,copySelection,preserveContainers,copyCanvas:copyMedia,waitForImages,getDiagnostics:()=>diagnostics||{requested:0,included:0,omitted:0,excluded:0,failures:[]}};
+  AICE.imageHandler={version:3,begin,prepare,prepareSelection,copyMedia,copySelection,preserveContainers,copyCanvas:copyMedia,waitForImages,getDiagnostics:()=>diagnostics||{requested:0,included:0,omitted:0,excluded:0,failures:[]}};
 })();

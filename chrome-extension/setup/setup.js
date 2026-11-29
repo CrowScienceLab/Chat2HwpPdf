@@ -19,8 +19,9 @@ async function request(type = 'settings', askPermission = false, silent = false)
     const result = await CrowHelper.request(type, askPermission);
     $('folder-path').textContent = result.outputDirectory;
     $('status').textContent = CrowHelper.versionMessage(result);
-    $('status').className = result.hostVersion === version ? 'success' : 'warning';
-    if (result.hostVersion === version) { watchingUntil = 0; clearTimeout(watchTimer); }
+    $('status').className = CrowHelper.isCompatible(result) ? 'success' : 'warning';
+    $('open-folder').hidden = !CrowHelper.canOpenOutput(result);
+    if (CrowHelper.isCompatible(result)) { watchingUntil = 0; clearTimeout(watchTimer); }
   } catch (error) {
     if (!silent) {
       $('status').className = 'warning';
@@ -48,6 +49,7 @@ $('download-helper').addEventListener('click', () => {
 });
 $('connect').addEventListener('click', () => request('settings', true));
 $('folder').addEventListener('click', () => request('choose-folder', true));
+$('open-folder').addEventListener('click', () => request('open-folder'));
 window.addEventListener('focus', () => { void request('settings', false, true); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void request('settings', false, true); });
 window.addEventListener('pagehide', () => { watchingUntil = 0; clearTimeout(watchTimer); });

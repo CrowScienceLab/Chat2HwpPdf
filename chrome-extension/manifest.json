@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "수식Chat to HWPX/PDF",
-  "version": "0.7.1",
-  "author": "Crow Science Lab.",
+  "version": "0.8.4",
+  "author": "Crow Science Lab. · 이제물리 (Now That Physics)",
   "minimum_chrome_version": "105",
   "background": {
     "service_worker": "background.js"

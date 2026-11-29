@@ -1,8 +1,9 @@
 (() => {
   "use strict";
   const AICE = globalThis.AIChatExporter ||= {};
-  if (AICE.mainVersion === 2) return;
-  AICE.mainVersion = 2;
+  if (AICE.mainVersion === 4) return;
+  const previousMainVersion = AICE.mainVersion;
+  AICE.mainVersion = 4;
   AICE.debug = false;
 
   function getAdapter() {
@@ -41,7 +42,7 @@
 
     if (mode === "current") {
       const source = adapter.getLatestAssistantMessage();
-      if (!source) throw new Error(adapter.id === 'generic' ? "답변 구조를 인식하지 못했습니다. 본문을 드래그한 뒤 선택 영역을 사용하세요." : "현재 답변을 찾지 못했습니다. 페이지가 완전히 로드된 후 다시 시도해 주세요.");
+      if (!source) throw new Error("현재 답변을 찾지 못했습니다. 로그인 안내만 보이면 로그인한 뒤 다시 시도해 주세요. 본문이 보이면 선택 영역을 사용할 수 있습니다.");
       await AICE.imageHandler.prepare(source, settings);
       return AICE.domCloner.cloneNode(source, adapter, settings);
     }
@@ -57,21 +58,43 @@
         mathCount += result.mathCount;
         appendMessage(container, result.clone, role);
       }
-      return { clone: container, mathCount };
+      return { clone: container, mathCount, missingUser: settings.includeUser && !messages.some(message => message.role === 'user') };
     }
     throw new Error("지원하지 않는 내보내기 모드입니다.");
   }
 
-  let exportBusy = false;
+  let activeExport;
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!["AI_CHAT_EXPORTER_EXPORT_V2", "AI_CHAT_EXPORTER_EXPORT"].includes(message?.type)) return;
-    if (exportBusy) { sendResponse({ok:false,error:"이미 내보내는 중입니다."}); return; }
-    exportBusy = true;
-    (async () => {
+    if (message?.type === "AI_CHAT_EXPORTER_CANCEL") {
+      if (!activeExport || activeExport.id !== message.exportId) { sendResponse({ ok: true }); return; }
+      activeExport.controller.abort(new Error("내보내기 작업을 취소했습니다."));
+      activeExport.done.then(() => sendResponse({ ok: true }));
+      return true;
+    }
+    if (message?.type === "AI_CHAT_EXPORTER_PROBE_V2" || (!previousMainVersion && message?.type === "AI_CHAT_EXPORTER_PROBE")) {
       try {
         const adapter = getAdapter();
-        AICE.imageHandler.begin({ exportId: message.exportId });
+        const answers = adapter.getMessages().filter(message => message.role === 'assistant');
+        const mathCount = answers.reduce((count, { node }) => count + AICE.mathPreserver.findMath(node).length, 0);
+        sendResponse({ ok: true, answers: answers.length, mathCount, note: Boolean(adapter.getCurrentNote()), shared: /^\/share\//.test(location.pathname) });
+      } catch (_) {
+        sendResponse({ ok: false });
+      }
+      return;
+    }
+    const legacyExport = !previousMainVersion && ["AI_CHAT_EXPORTER_EXPORT_V2", "AI_CHAT_EXPORTER_EXPORT"].includes(message?.type);
+    if (message?.type !== "AI_CHAT_EXPORTER_EXPORT_V3" && !legacyExport) return;
+    if (activeExport) { sendResponse({ok:false,error:"이미 내보내는 중입니다."}); return; }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const job = { id: message.exportId, controller };
+    activeExport = job;
+    job.done = (async () => {
+      try {
+        const adapter = getAdapter();
+        AICE.imageHandler.begin({ exportId: message.exportId, signal });
         const result = await buildContent(message.mode, adapter, message.settings || {});
+        signal.throwIfAborted();
         if (AICE.debug) {
           console.info("[AI Chat Exporter] adapter:", adapter.id);
           console.info("[AI Chat Exporter] messages:", adapter.getMessages().length);
@@ -82,9 +105,12 @@
             title: adapter.getTitle(),
             siteLabel: adapter.label,
             settings: message.settings,
+            signal,
             mathCount: result.mathCount
           });
+          signal.throwIfAborted();
           documentPackage.diagnostics.media = AICE.imageHandler.getDiagnostics();
+          documentPackage.diagnostics.missingUser = result.missingUser;
           sendResponse({ ok: true, package: documentPackage });
           return;
         }
@@ -96,11 +122,11 @@
           mathCount: result.mathCount,
           printCss: message.printCss
         });
-        sendResponse({ ok: true, media: AICE.imageHandler.getDiagnostics() });
+        sendResponse({ ok: true, media: AICE.imageHandler.getDiagnostics(), missingUser: result.missingUser });
       } catch (error) {
         if (AICE.debug) console.error("[AI Chat Exporter]", error);
         sendResponse({ ok: false, error: error?.message || String(error) });
-      } finally { exportBusy = false; }
+      } finally { activeExport = undefined; }
     })();
     return true;
   });

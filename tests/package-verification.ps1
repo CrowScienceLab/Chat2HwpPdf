@@ -5,7 +5,7 @@ $zipFile = Join-Path $projectRoot "dist\$($release.version)\Chat2HwpPdf-Chrome-$
 $zip = [IO.Compression.ZipFile]::OpenRead($zipFile)
 try {
   $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-  foreach ($required in @('manifest.json','background.js','helper-client.js','release-config.js','setup/setup.html','icons/icon-128.png')) { if ($names -notcontains $required) { throw "Missing extension entry: $required" } }
+  foreach ($required in @('manifest.json','background.js','helper-client.js','native-bridge.html','native-bridge.js','release-config.js','content-files.js','COPYRIGHT.txt','setup/setup.html','icons/icon-128.png')) { if ($names -notcontains $required) { throw "Missing extension entry: $required" } }
   if ($names | Where-Object { $_ -match '(^|/)(_local-history|node_modules|tests|windows-helper|\.git)(/|$)' }) { throw 'Unexpected development files in extension ZIP' }
   foreach ($entry in $zip.Entries) {
     if ($entry.Name -eq '') { continue }
@@ -20,7 +20,7 @@ $sourceZip = Join-Path $projectRoot "dist\$($release.version)\Chat2HwpPdf-Source
 $zip = [IO.Compression.ZipFile]::OpenRead($sourceZip)
 try {
   $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-  foreach ($required in @('chrome-extension/manifest.json','windows-helper/src/Program.cs','windows-helper/src/Setup.cs','windows-helper/src/ReleaseInfo.cs','windows-helper/security/official-automation.zip','release.json','scripts/package.ps1','tests/onboarding.mjs')) { if ($names -notcontains $required) { throw "Missing source entry: $required" } }
+  foreach ($required in @('chrome-extension/manifest.json','windows-helper/src/Program.cs','windows-helper/src/Setup.cs','windows-helper/src/ReleaseInfo.cs','windows-helper/src/OutputSettings.cs','windows-helper/security/official-automation.zip','release.json','scripts/package.ps1','tests/onboarding.mjs')) { if ($names -notcontains $required) { throw "Missing source entry: $required" } }
   if ($names | Where-Object { $_ -match '(^|/)(node_modules|tmp|dist|\.git|bin)(/|$)' }) { throw 'Unexpected generated files in source ZIP' }
 } finally { $zip.Dispose() }
 Write-Output 'PASS: ZIP runtime files match development sources; extension root manifest correct; separated source archive rebuild inputs present; no temporary files packaged.'
